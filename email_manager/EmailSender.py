@@ -13,16 +13,13 @@ class EmailSender:
         self.smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
         self.smtp_port = int(os.getenv("SMTP_PORT", 465))
 
-    def _validate_subject(self, subject:str)->str:
-        if not subject:
-            raise ValueError("O assunto não pode ser vazio.")
-        return subject.strip()
-
     def _validate_text(self, text:str)->str:
-        pass # sem regra para validar o texto do email
+        if not text:
+            raise ValueError("O email não pode ser vazio.")
+        return text.strip() 
 
     def send(self, subject:str, recipient:str, body:str):
-        subject = self._validate_subject(subject)
+        subject = self._validate_text(subject)
         body = self._validate_text(body)
 
         msg = EmailMessage()

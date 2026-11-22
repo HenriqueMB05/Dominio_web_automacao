@@ -1,6 +1,7 @@
 import imaplib
 import email
 from email.header import decode_header
+from policy import default
 from email_reply_parser import EmailReplyParser
 import os
 import smtplib
@@ -24,9 +25,9 @@ class Email:
         if self.mail:
             self.mail.logout()
 
-    def _decode_cabecalho(self, email):
+    def _decode_header(self, email):
         if not email:
-            return ""
+            return []
         partes = decode_header(email)
         result = []
 
@@ -43,37 +44,42 @@ class Email:
 
     def catch_emails(self):
         status, mensagens = self.mail.search(None, 'UNSEEN SUBJECT "EFETIVO"')
+        if status != 'OK' or not mensagens or not mensagens[0]:
+            print("Nenhum e-mail não lido encontrado.")
+            return []
+        
         ids = mensagens[0].split()
         lista_emails = []
 
         for index in ids:
+            id_str = index.decode('utf-8', errors='ignore')
             try:
                 status, dados = self.mail.fetch(index, "(BODY.PEEK[])")
                 if status != 'OK' or not dados or not dados[0]:
-                    print(f"Ero ao buscar o e-mail ID {index}")
+                    print(f"Erro ao buscar o e-mail ID {index}")
                     continue
                 raw_email = dados[0][1]
-                mensagem = email.message_from_bytes(raw_email)
+                mensagem = email.BytesParser(policy=default).parsebytes(raw_email)
                 corpo = ""
                 if mensagem.is_multipart():
                     for part in mensagem.walk():
                         content_type = part.get_content_type()
                         if content_type == "text/plain":
                             charset = content_type or "utf-8"
+                            payload = part.get_payload(decode=True) or b""
                             try:
-                                corpo = part.get_payload(decode=True).decode(charset)
+                                corpo = payload.decode(charset)
                             except (UnicodeDecodeError, LookupError):
-                                corpo = part.get_payload(decode=True).decode("latin1", errors="replace")
+                                corpo = payload.decode("latin1", errors="replace")
                             break
                 else:
-                    charset = content_type or "utf-8"
+                    if mensagem.get_content_type() == "text/plain":
+                        charset = content_type or "utf-8"
+                        payload = mensagem.get_payload(decode=True) or b""
                     try:
-                        corpo = mensagem.get_payload(decode=True).decode(charset)
+                        corpo = payload.decode(charset)
                     except (UnicodeDecodeError, LookupError):
-                        corpo = mensagem.get_payload(decode=True).decode("latin1", errors="replace")
-
-
-
+                        corpo = payload.decode("latin1", errors="replace")
                 corpo_limpo = EmailReplyParser.parse_reply(corpo)
                 remetente = self._decode_cabecalho(mensagem["from"])
                 assunto = self._decode_cabecalho(mensagem["subject"])
@@ -84,7 +90,7 @@ class Email:
                     "corpo":corpo_limpo
                 })
             except Exception as err:
-                print(f"Falha ao processar email {i.decode('utf-8', errors='ignore')} -> {err}")
+                print(f"Falha ao processar email {id_str} -> {err}")
 
         return lista_emails
 
